@@ -6,12 +6,11 @@ import StrikeZone from './game-components/StrikeZone.tsx';
 import HintBlock from './game-components/HintBlock.tsx';
 import InputForm from './game-components/InputForm.tsx';
 import GameOver from './game-components/GameOver.tsx';
-import {getAllPitchers, type Pitcher} from "./api/api.tsx";
+import {getAllPitchers, getPitchArsenalById, type Pitcher} from "./api/api.tsx";
 
 const hintTranslations = {
-        jersey: "Jersey #",
+        jersey_number: "Jersey #",
         team: "Team",
-        division: "Division",
         age: "Age",
         birthplace: "Birthplace",
         position: "SP/RP"
@@ -30,6 +29,8 @@ interface GameContextType {
     revealHint: React.Dispatch<React.SetStateAction<number[]>>;
     newGame: boolean;
     setNewGame: React.Dispatch<React.SetStateAction<boolean>>;
+    guesses: string[];
+    setGuesses: React.Dispatch<React.SetStateAction<string[]>>;
 }
 export const GameContext = createContext<GameContextType>({} as GameContextType);
 
@@ -44,13 +45,15 @@ const Game = () => {
         jersey_number: "",
         name: "",
         position: "",
-        team: ""
+        team: "",
+        pitches: []
     });
     const [strikes, addStrike] = useState(0);
     const [score, addScore] = useState(0);
     const [highScore, setHighScore] = useState(0);
     const [hints, revealHint] = useState([0, 0, 0, 0, 0, 0])
     const [newGame, setNewGame] = useState(true);
+    const [guesses, setGuesses] = useState([]);
 
     const gameState = {
         pitcher, setPitcher,
@@ -58,49 +61,68 @@ const Game = () => {
         score, addScore,
         highScore, setHighScore,
         hints, revealHint,
-        newGame, setNewGame
+        newGame, setNewGame,
+        guesses, setGuesses
     }
 
     let hintElements = []
     let hintCount = 0;
     for (const[key, value] of Object.entries(hintTranslations)){
-        hintElements.push(<HintBlock hintId={hintCount - 1} hint={hintTranslations[key as keyof typeof hintTranslations]} answer={value}></HintBlock>)
+        hintElements.push(<HintBlock hintId={hintCount - 1} hint={hintTranslations[key as keyof typeof hintTranslations]} answer={pitcher[key]}></HintBlock>)
         hintCount++;
-    };
+    }
 
     useEffect(() => {
-        const getPitchers = async () => {
+        if (!newGame) return;
+
+        const loadPitcherData = async () => {
           try {
-            const data = await getAllPitchers();
-            console.log(data)
-            setPitcherNames(data['pitchers'].map(p => p.name))
-            setPitcher(data['pitchers'][Math.floor(Math.random() * data['pitchers'].length)])
-            return data;
+            // Fetch all pitchers
+            const allData = await getAllPitchers();
+            const pitchersList = allData['pitchers'];
+            setPitcherNames(pitchersList.map((p: { name: any; }) => p.name));
+
+            // Select a random pitcher locally to avoid state delay
+            const randomPitcher = pitchersList[Math.floor(Math.random() * pitchersList.length)];
+
+            // Fetch the pitch arsenal using the local copy's ID
+            const arsenalData = await getPitchArsenalById(randomPitcher.id);
+
+            // Combine data and update the pitcher state once safely
+            const updatedPitcher = {
+              ...randomPitcher,
+              pitches: arsenalData['pitch_data']
+            };
+
+            setPitcher(updatedPitcher);
+
+            console.log("ANSWER: " + updatedPitcher.name);
+            return allData;
+
           } catch (err) {
-              console.error(err);
+            console.error("Error loading pitcher data:", err);
           }
         };
-        getPitchers().then(() => console.log("ANSWER: " + pitcher.name));
+        loadPitcherData();
 
-        if (!newGame) return;
+        addScore(0);
+        addStrike(0);
+        setGuesses([]);
+    }, [newGame]);
+
+    useEffect(() => {
         if (score > highScore) {
             setHighScore(score);
         }
-        addScore(0);
-        addStrike(0);
-        setNewGame(false);
-    }, [newGame]);
+    }, [score, highScore])
 
   return (
       <div id={"game"}>
         <GameContext.Provider value={gameState}>
-            <Scoreboard></Scoreboard>
-            <InputForm player={pitcher} namesList={pitcherNames}></InputForm>
+            <Scoreboard player={pitcher} namesList={pitcherNames} hintElements={hintElements}></Scoreboard>
+
             <div className={"game"}>
-                <StrikeZone></StrikeZone>
-                <div id={"hints"}>
-                    {hintElements}
-                </div>
+                {pitcher && pitcher.pitches ? (<StrikeZone player={pitcher}/>) : (<div>Loading pitcher data...</div>)}
             </div>
             <GameOver></GameOver>
         </GameContext.Provider>

@@ -1,9 +1,9 @@
 import pybaseball as pb
 from datetime import date
 
-from django.db import transaction
+from pandas import isna
 
-import PitchingService.BaseballData.pitcher_db as db
+from . import pitcher_db as db
 import requests
 
 # CONSTANTS
@@ -23,7 +23,7 @@ NATIONAL_LEAGUE = {
     'Philadelphia Phillies': 'PHI',
     'Pittsburgh Pirates': 'PIT',
     'San Diego Padres': 'SD',
-    'San Francisco Giants': 'SF',
+    'San Francisco Giants': 'SFG',
     'St. Louis Cardinals': 'STL',
     'Washington Nationals': 'WSH'
 }
@@ -74,6 +74,7 @@ def _modify_utf_chars(player_name):
     :param player_name: Name of player to edit
     :return: returns modified player name with replaced characters
     """
+    player_name = player_name.replace('\\xc3\\xba', u'\u00fa')
     player_name = player_name.replace('\\xc3\\xb1', u'\u00f1')
     player_name = player_name.replace('\\xc3\\xa1', u'\u00e1')
     player_name = player_name.replace('\\xc3\\xad', u'\u00ed')
@@ -198,6 +199,11 @@ class Player:
             pitch_loc = (pitch_data['plate_x'], pitch_data['plate_z'])
             zone = (pitch_data['sz_top'], pitch_data['sz_bot'])
 
+            if isna(pitch_type) or pitch_type == 'UN':
+                continue
+            else:
+                pitch_type = PITCH_TYPES[pitch_type]
+
             # we need to check if we have already recorded pitch types, to calculate averages
             if pitch_type not in pitches:
                 pitches.append(pitch_type)
@@ -216,7 +222,8 @@ class Player:
         for j in range(len(pitches)):
             try:
                 index = pitches.index(pitches[j])
-                pitch = Pitch(self.id, PITCH_TYPES[pitches[j]], velocities[index], spins[index], locations[index], zones[index])
+                usage = len(velocities[index]) / len(data)
+                pitch = Pitch(self.id, pitches[j], velocities[index], spins[index], locations[index], zones[index], usage)
                 self.pitches.append(pitch)
             except KeyError:
                 continue
@@ -312,19 +319,23 @@ class Pitch:
     spin(int): Average spin rate of pitch (RPM)
     """
 
-    def __init__(self, player_id, p_type, velo, spin, loc, zone):
+    def __init__(self, player_id, p_type, velo, spin, loc, zone, usage):
         """
         Constructor for Pitch class, sets attributes passed in when player pitch arsenal is gathered.
         :param p_type: pitch type
         :param velo: average velocity
         :param spin: average spin rate
+        :param loc: average location
+        :param zone: average strike zone for pitches thrown
+        :param usage: pitch use percentage
         """
         self.player_id = player_id
         self.p_type = p_type
         self.velo = self._set_average_of(velo)
         self.spin = self._set_average_of(spin)
-        self.locations = loc
+        self.locations = self._set_average_of(loc)
         self.zone = self._set_average_of(zone)
+        self.usage = usage
 
     def __str__(self):
         """
@@ -336,6 +347,7 @@ class Pitch:
         ret += "Pitch Spin Rate: " + str(self.spin) + "\n"
         ret += "Average Pitch Location: " + str(self._set_average_of(self.locations)) + "\n"
         ret += "Average Strike Zone: " + str(self.zone) + "\n"
+        ret += "Pitch Usage (%): " + str(self.usage) + "\n"
         return ret
 
     def __dict__(self):
@@ -346,7 +358,8 @@ class Pitch:
             "velocity": self.velo,
             "spin": self.spin,
             "location": self.locations,
-            "zone": self.zone
+            "zone": self.zone,
+            "usage": self.usage
         }
 
     def _set_average_of(self, ls):
@@ -357,6 +370,8 @@ class Pitch:
         """
         ls = [x for x in ls if str(x) != 'nan']
         length = len(ls)
+        if not ls:
+            return -1
         if type(ls[0]) is tuple:
             sum_x = 0
             sum_y = 0
@@ -368,6 +383,12 @@ class Pitch:
             return sum(ls) / len(ls)
 
 
+def prune_invalid_players(player_data):
+    if player_data["team"] in NATIONAL_LEAGUE.keys() or player_data["team"] in AMERICAN_LEAGUE.keys():
+        return False
+    return True
+
+
 def populate_pitcher_db():
     pitcher_data = pb.pitching_stats_bref(2026)
     existing_ids = set(
@@ -376,24 +397,32 @@ def populate_pitcher_db():
     )
     records = pitcher_data.to_dict(orient='records')
     players = []
-    with transaction.atomic():
-        for row in records:
-            # Check if the pitcher already exists in your database
-            is_existing = row['mlbID'] in existing_ids
+    for row in records:
+        is_existing = row['mlbID'] in existing_ids
+        if row['Name'] == 'Tejay Antone':
+            print(row['mlbID'])
 
-            # Instantiate with your required db_init parameter
-            p = Player(row, db_init=is_existing)
-            p.set_pitch_arsenal()
-            players.append(p.__dict__())
-            print(f"Provisioned {row['Name']}")
-            new_pitcher, _ = db.Pitcher.objects.update_or_create(
-                **players[-1]
+        p = Player(row, db_init=is_existing)
+        p.set_pitch_arsenal()
+        player_data = p.__dict__()
+        if prune_invalid_players(player_data):
+            continue
+        players.append(player_data)
+        print(f"Provisioned {row['Name']}")
+
+        lookup_id = player_data.pop('id', None) or player_data.get('mlbID')
+
+        new_pitcher, _ = db.Pitcher.objects.update_or_create(
+            id=lookup_id,
+            defaults=player_data
+        )
+
+        for pitch in p.pitches:
+            pitch_data = pitch.__dict__()
+            print(pitch_data["id"])
+
+            pitch_id = pitch_data.pop('id')
+            db.PitchingStats.objects.update_or_create(
+                id=pitch_id,
+                defaults=pitch_data
             )
-            print(p.pitches)
-
-            for pitch in p.pitches:
-                pitch_data = pitch.__dict__()
-
-                db.PitchingStats.objects.update_or_create(
-                    **pitch_data
-                )

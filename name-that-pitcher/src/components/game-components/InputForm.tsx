@@ -1,27 +1,17 @@
 import "../../styles/GameUI.css"
-import {useState, type MouseEventHandler, useContext, useEffect} from 'react';
+import {useState, useContext, useEffect} from 'react';
 import {GameContext} from "../GameUI.tsx";
 
 export default function InputForm(props: {player: any, namesList: string[]}) {
     const [inputVal, setInputVal] = useState('');
     const [suggestions, setSuggestions] = useState([]);
-    const {score, addScore, strikes, addStrike, hints, newGame} = useContext(GameContext);
-    const [canSubmit, enableSubmit] = useState(false);
+    const {score, addScore, strikes, addStrike, hints, newGame, guesses, setGuesses} = useContext(GameContext);
 
     // Reset on new game
     useEffect(() => {
         if (!newGame) return;
         setInputVal("");
     }, [newGame]);
-
-    const setEnableSubmit = (name: string)=> {
-        if (props.namesList.includes(name)) {
-            enableSubmit(true);
-        }
-        else {
-            enableSubmit(false);
-        }
-    }
 
     const handleChange = (e: any) => {
         const value = e.target.value;
@@ -39,14 +29,12 @@ export default function InputForm(props: {player: any, namesList: string[]}) {
             || name.toLowerCase().substring(0, value.length) == value.toLowerCase(0).trim()
         );
         setSuggestions([...filtered].sort((a, b) => a.split(" ").at(-1).localeCompare(b.split(" ").at(-1))));
-
-        setEnableSubmit(value);
     };
 
     const handleSelect = (name: string) => {
-        setInputVal(name);
-        setEnableSubmit(name);
-        setSuggestions([])
+        setInputVal("");
+        setSuggestions([]);
+        makeGuess(name);
     };
 
     const calculateHintScore = () => {
@@ -59,10 +47,9 @@ export default function InputForm(props: {player: any, namesList: string[]}) {
         return 6 - hintsUsed;
     }
 
-    const makeGuess = (e: any) => {
-        e.preventDefault();
-        if (!canSubmit) return;
-        if (inputVal == props.player.name) {
+    const makeGuess = (name: string) => {
+        setGuesses((prev: string[]) => [...prev, name]);
+        if (name == props.player.name) {
             addScore((prev: number) => prev + calculateHintScore());
             alert("Correct! Score: " + score);
             addStrike(0);
@@ -77,7 +64,7 @@ export default function InputForm(props: {player: any, namesList: string[]}) {
     }
 
     return (
-        <form id={"inputForm"} onSubmit={makeGuess}>
+        <div id={"inputForm"}>
           <input
             name={"playerGuess"}
             type="text"
@@ -102,7 +89,6 @@ export default function InputForm(props: {player: any, namesList: string[]}) {
               ))}
             </ul>
           )}
-          <input type="submit" hidden />
-        </form>
+        </div>
     );
 }

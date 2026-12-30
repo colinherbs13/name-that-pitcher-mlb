@@ -2,7 +2,7 @@ version: '2'
 
 services:
   pitchingservice:
-    build: .
+    build: ../PitchingService
     image: pitchingservice
     container_name: pitchingservice
     command: python ./pitcher_db.py &

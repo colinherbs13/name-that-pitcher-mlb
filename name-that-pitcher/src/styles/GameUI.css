@@ -11,50 +11,56 @@
 
 #pitchDetails {
     border-radius: 10px;
-    background-color: #6b6375;
+    background-color: #3b5c51;
     color: white;
     margin-bottom: 5px;
+}
+
+#pitchDetails {
+  position: absolute;
+  top: 37%;
+  left: 24%;
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 0.875rem;
+  white-space: nowrap;
+  z-index: 50;
+}
+
+#pitchKey {
+    position: absolute;
+    border: 5px solid white;
+    border-radius: 6px;
+    width: fit-content;
+    top: 37%;
+    right: 24%;
+    background-color: #3b5c51;
+    padding: 8px 12px;
+    font-size: 0.875rem;
+    z-index: 51;
+}
+
+#pitchKey ul {
+    list-style: none;
+    padding-inline-start: 0;
+}
+
+#pitchKey li {
+    display: flex;
+    align-items: baseline;
+    gap: 3px; /* Adjust this value to control space after the bullet */
+}
+
+#pitchKey li::before {
+    content: "•";
+    font-size: 1.5rem;
 }
 
 #guessButton:disabled {
     color: red !important;
 }
 
-#pitchDetails {
-    position: relative;
-}
-
-#inputForm {
-    width: 70%
-}
-
-#inputForm input {
-    width: 100%;
-    height: 50px;
-    border: 1px solid white;
-    border-radius: 10px;
-    padding-left: 5px;
-}
-
-#inputForm ul {
-    max-height: 200px;
-    overflow-y: scroll;
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    border: 1px solid #ccc;
-    background: #fff;
-}
-
-#inputForm ul li:hover {
-    background: #6b6375;
-}
-
 .game {
     display: inline-block;
     justify-content: center;
-}
-
-.ReactFlipCard__flipCardFront:hover {
-    background: gray !important;
 }

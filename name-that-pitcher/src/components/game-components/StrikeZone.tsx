@@ -1,40 +1,10 @@
 import * as d3 from "d3";
-import {useEffect, useRef, useState} from "react";
-import PitchInfo from "./PitchInfo.tsx";
+import {useContext, useEffect, useRef, useState} from "react";
+import type {Pitch} from "../api/api.tsx";
+import {GameContext} from "../GameUI.tsx";
+import '../../styles/GameUI.css'
 
-const StrikeZone = () => {
-  const [showPitchDetails, setShowPitchDetails] = useState([false, {}, ""]);
-  const ref = useRef(null);
-
-  interface Pitch {
-    type: string,
-    location: {
-      x: number,
-      y: number
-    },
-    spin: number,
-    velocity: number,
-    zone: {
-      top: number,
-      bottom: number
-    }
-  }
-
-  function spinPitch(id: string, x: number, y: number){
-    d3.select(`#${id}`)
-      .transition()
-      .duration(2000)
-      .ease(d3.easeLinear)
-      .attrTween("transform", function() {
-        return d3.interpolateString(`rotate(0, ${x}, ${y})`, `rotate(360, ${x}, ${y})`);
-      })
-      .on("end", () => spinPitch(id, x, y));
-  }
-
-  function createPitches(svg: any, pitches: Pitch[], handedness: string) {
-    if (pitches.length == 0) return;
-
-    const colors: Record<string, string> = {
+ const colors: Record<string, string> = {
       "4-Seam Fastball": "#D22D49",
       "Sinker": "#FE9800",
       "Curveball": "#00D1ED",
@@ -52,96 +22,147 @@ const StrikeZone = () => {
       "Screwball": "#2ab89e"
     }
 
+function PitchKey(props: { pitches: Pitch[], handedness: string }) {
+    let pitches = [...props.pitches].sort((a, b) => b.usage - a.usage);
+    return (
+        <div id={"pitchKey"}>
+            <h3 style={{color: "white"}}>{props.handedness}HP</h3>
+          <ul>
+            {pitches.map((pitch) => (
+                <li style={{color: colors[pitch.pitch_type]}}>
+                  <span style={{color: "white"}}>{pitch.pitch_type} -  {(pitch.usage * 100).toFixed(1)}%</span>
+                </li>
+              ))}
+          </ul>
+        </div>
+    )
+}
+
+function PitchInfo(props: { isOpen: boolean, pitch: Pitch, color: string }) {
+    let pitch = props.pitch;
+    return (
+        <div id="pitchDetails"
+             style={{border: `5px solid ${props.color}`}}
+             hidden={!props.isOpen}>
+            <ul>
+              <li>Type: {pitch.pitch_type}</li>
+              <li>Avg. Velocity: {Math.round(pitch.velocity * 100) / 100} mph</li>
+              <li>Avg. Spin: {Math.round(pitch.spin)} rpm</li>
+            </ul>
+        </div>
+    );
+}
+
+export default function StrikeZone(props: {player: any}) {
+  const [showPitchDetails, setShowPitchDetails] = useState([false, {}, ""]);
+  const {newGame} = useContext(GameContext);
+  const ref = useRef(null);
+
+  function spinPitch(id: string, x: number, y: number, spin: number){
+    d3.select(`#${id}`)
+      .transition()
+      .duration(575000 / spin)
+      .ease(d3.easeLinear)
+      .attrTween("transform", function() {
+        return d3.interpolateString(`rotate(0, ${x}, ${y})`, `rotate(360, ${x}, ${y})`);
+      })
+      .on("end", () => spinPitch(id, x, y, spin));
+  }
+
+  function createPitches(svg: any, pitches: Pitch[], handedness: string) {
+    if (pitches.length == 0) return;
+
     let pitch = pitches[0];
 
     const zone_width_ratio = 150 / 0.71,
-          zone_center_x = 250;
+          zone_center_x = 500;
 
-    let id = `pitch-${pitch.type.replaceAll(" ", "")}`
+    let id = `pitch-${pitch.pitch_type.replaceAll(" ", "")}`
     let x_start = 0, y_start = 15;
-    if (handedness == "right") {
-      x_start = 130;
+    if (handedness == "R") {
+      x_start = 400;
     } else {
-      x_start = 370;
+      x_start = 600;
     }
 
-    let x_end = (pitch.location.x * (zone_width_ratio)) + zone_center_x,
-        y_end = (75 + ((pitch.zone.top - pitch.location.y)/(pitch.zone.top - pitch.zone.bottom)) * 350)
+    let x_end = (pitch.location[0] * (zone_width_ratio)) + zone_center_x,
+        y_end = (75 + ((pitch.zone[0] - pitch.location[1])/(pitch.zone[0] - pitch.zone[1])) * 350)
     svg.append("circle")
       .attr("id", id)
       .attr("cx", x_start)
       .attr("cy", y_start)
       .attr("r", 8)
       .attr("fill", "url(#image-pattern)")
-      .attr("stroke", colors[pitch.type])
+      .attr("stroke", colors[pitch.pitch_type])
       .attr("stroke-width", 4)
-      .on("click", () => {setShowPitchDetails([true, pitch, colors[pitch.type]])})
+      .on("click", () => setShowPitchDetails([true, pitch, colors[pitch.pitch_type]]))
       .transition()
-        .duration(60000 / (pitch.velocity * 1.467)) // Velocity in seconds
+        .duration(57500 / (pitch.velocity * 1.467)) // Velocity in seconds
         .attr("cx", x_end)
         .attr("cy", y_end)
         .attr("r", 25)
-        .on("end", () => {spinPitch(id, x_end, y_end); createPitches(svg, pitches.slice(1), handedness)})
-
+        .on("end", () => {spinPitch(id, x_end, y_end, pitch.spin); createPitches(svg, pitches.slice(1), handedness)})
   }
 
   useEffect(() => {
-    // @ts-ignore
-    if (ref.current.querySelector('svg')){
-      return
-    }
+    if (!newGame || !ref.current || !props.player || !props.player.pitches)  return;
 
-    // set the dimensions and margins of the graph
-    const width = 500,
-      height = 500,
-      zone_width = 300,
-      zone_height = 350,
-      x_coord = 100,
-      y_coord = 75;
+    // Clean up previous SVG before rendering a new one (React idiomatic way)
+    d3.select(ref.current).selectAll("svg").remove();
 
-    // append the svg object to the body of the page
+    const width = 1000,
+          height = 575,
+          zone_width = 300,
+          zone_height = 350,
+          x_coord = 350,
+          y_coord = 75;
+
+    // Append the SVG object
     const svg = d3
       .select(ref.current)
       .append("svg")
       .attr("width", width)
       .attr("height", height)
-      .append("g")
+      .append("g");
 
+    // Draw outer strike zone
     svg.append("rect")
-        .attr("id", "strikezone")
-        .attr("x", x_coord)          // Horizontal position of the top-left corner
-        .attr("y", y_coord)          // Vertical position of the top-left corner
-        .attr("width", zone_width)     // Width of the box
-        .attr("height", zone_height)    // Height of the box
-        .attr("fill", "#16171d") // Background color of the box
-        .attr("stroke", "white") // Border color
-        .attr("stroke-width", 2);// Border thickness
+      .attr("id", "strikezone")
+      .attr("x", x_coord)
+      .attr("y", y_coord)
+      .attr("width", zone_width)
+      .attr("height", zone_height)
+      .attr("fill", "#16171d")
+      .attr("stroke", "white")
+      .attr("stroke-width", 2);
 
-    // partitions of the strikezone
-    for (let j = 0; j < 3; j++){
-      for (let i = 0; i < 3; i++){
+    // Draw strike zone partitions (3x3 grid)
+    const cellWidth = zone_width / 3;
+    const cellHeight = zone_height / 3;
+
+    for (let j = 0; j < 3; j++) {
+      for (let i = 0; i < 3; i++) {
         svg.append("rect")
-          .attr("x", x_coord + (i * (zone_width / 3)))          // Horizontal position of the top-left corner
-          .attr("y", y_coord + (j * (zone_height / 3)))          // Vertical position of the top-left corner
-          .attr("width", zone_width / 3)     // Width of the box
-          .attr("height", zone_height / 3)    // Height of the box
-          .attr("fill", "#16171d") // Background color of the box
-          .attr("stroke", "white") // Border color
-          .attr("stroke-width", 2)// Border thickness
-          .attr("opacity", 0.5); // border opacity
+          .attr("x", x_coord + (i * cellWidth))
+          .attr("y", y_coord + (j * cellHeight))
+          .attr("width", cellWidth)
+          .attr("height", cellHeight)
+          .attr("fill", "#16171d")
+          .attr("stroke", "white")
+          .attr("stroke-width", 2)
+          .attr("opacity", 0.5);
       }
     }
 
-    // Add a defs element and the pattern
+    // Add baseball texture pattern
     const defs = svg.append("defs");
-
     defs.append("pattern")
       .attr("id", "image-pattern")
       .attr("width", 1)
       .attr("height", 1)
       .attr("patternUnits", "objectBoundingBox")
       .attr("patternContentUnits", "objectBoundingBox")
-    .append("image")
+      .append("image")
       .attr("href", "/static/baseball-18872.png")
       .attr("width", 1)
       .attr("height", 1)
@@ -149,48 +170,27 @@ const StrikeZone = () => {
       .attr("x", 0)
       .attr("y", 0);
 
-    let pitches: Pitch[] = [
-      {
-        "type": "4-Seam Fastball",
-        "location": {
-          "x": 0,
-          "y": 1.8
-        },
-        "spin": 1974.2525773195875,
-        "velocity": 95.89782330345722,
-        "zone": {
-          "top": 3.3980855067927687,
-          "bottom": 1.6057147738210702
-        }
-      },
-      {
-        "type": "Curveball",
-        "location": {
-          "x": 0.5,
-          "y": 2.6
-        },
-        "spin": 3000.2525773195875,
-        "velocity": 75.89782330345722,
-        "zone": {
-          "top": 3.3980855067927687,
-          "bottom": 1.6057147738210702
-        }
-      }
-    ]
-    createPitches(svg, pitches, "left");
+    // Add "home plate" illustration at bottom
+    const points = [[x_coord, height - 30], [x_coord + zone_width, height - 30], [x_coord + zone_width, height - 15], [x_coord + (zone_width / 2), height], [x_coord, height - 15]]
+    const lineGenerator = d3.line<[number, number]>().curve(d3.curveLinearClosed)
+    svg.append("path")
+        .datum(points)
+        .attr("d", lineGenerator)
+        .attr("fill", "#ffffff")
+        .attr("stroke", "#111111")
+        .attr("stroke-width", 4);
 
-    // Standard layout of a pitch displayed on chart (change onclick event to when previous pitch is triggered)
+    createPitches(svg, props.player.pitches, props.player.handedness);
 
+    return () => {
+      d3.select(ref.current).selectAll("svg").remove();
+    };
 
-    // for (const pitch in pitches) {
-    //   svg.node().appendChild(pitch.node())
-    // }
-
-  }, []);
+  }, [newGame, props.player.pitches]);
 
   return (<>
-    <svg width={500} height={500} id="s" ref={ref}/>
-    <PitchInfo isOpen={showPitchDetails[0]} pitch={showPitchDetails[1]} color={showPitchDetails[2]} onClose={() => setShowPitchDetails([false, {}, ""])}/></>);
-};
-
-export default StrikeZone
+    <svg width={1000} height={575} id="s" ref={ref}/>
+    <PitchInfo isOpen={showPitchDetails[0]} pitch={showPitchDetails[1]} color={showPitchDetails[2]} onClose={() => setShowPitchDetails([false, {}, ""])}/>
+    <PitchKey pitches={props.player.pitches} handedness={props.player.handedness}/>
+  </>);
+}

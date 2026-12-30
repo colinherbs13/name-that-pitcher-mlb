@@ -33,6 +33,7 @@ export default defineConfig({
     cors: true,
     strictPort: true,
     port: 5173,
+    origin: 'http://localhost:5173',
   },
 
   plugins: [react(), tailwindcss()]

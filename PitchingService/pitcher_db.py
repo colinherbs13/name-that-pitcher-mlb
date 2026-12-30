@@ -8,6 +8,7 @@ class PitchingStats(models.Model):
     spin = models.FloatField(null=True, blank=True)
     location = models.JSONField(default=list)
     zone = models.JSONField(default=list)
+    usage = models.FloatField(null=True, blank=True)
 
 class Pitcher(models.Model):
     def __str__(self):
